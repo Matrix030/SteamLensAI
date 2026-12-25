@@ -1,180 +1,83 @@
-# Setup Guide for SteamLensAI
+# Setup
 
-## Prerequisites
+Run commands from the repository root. Python 3.12 is the tested environment.
 
-- Python 3.8+
-- pip or uv (recommended)
-- CUDA toolkit (optional, for GPU acceleration)
-
-## Installation
-
-### Option 1: Using pip
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Or install in development mode
-pip install -e .
+```sh
+uv sync --locked --python 3.12
+uv run streamlit run src/steamlensai/app.py
 ```
 
-### Option 2: Using uv (recommended)
+Open the local URL printed by Streamlit, usually `http://localhost:8501`.
+For pip, use a virtual environment, `python -m pip install -e .`, then
+`python -m streamlit run src/steamlensai/app.py`.
 
-```bash
-# Create virtual environment and install
-uv sync
+## Try a small sample
 
-# Or install dependencies only
-uv pip install -r requirements.txt
+The demo is a full game export. Create a smaller file with the same schema:
+
+```sh
+uv run python - <<'PY'
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+with pq.ParquetFile("demo/1966720.parquet") as source:
+    batch = next(source.iter_batches(batch_size=100))
+pq.write_table(pa.Table.from_batches([batch]), "demo/sample.parquet")
+PY
 ```
 
-## Running the Application
+Upload `demo/sample.parquet` with the default themes.
 
-### Development Mode
+## Resources
 
-```bash
-# Navigate to the project directory
-cd /path/to/SteamLensAI/steamLensAI
+Model weights are cached by Hugging Face. To check CUDA availability:
 
-# Run the Streamlit app
-streamlit run src/steamlensai/app.py
+```sh
+uv run python -c "import torch; print(torch.cuda.is_available())"
 ```
 
-The application will be available at `http://localhost:8501`
+In **Execution settings**, set either worker count to zero for direct execution
+or choose a positive count for Dask. Each worker loads its own model copy.
+The default on the tested 16 GB GPU is direct inference for both stages.
+**Summary beams** defaults to two. Increasing it explores more candidates,
+changes the generated text and increases memory use. The original high-memory
+profile used six. Batch sizes live in
+[`app_config.py`](../src/steamlensai/config/app_config.py). CPU-only runs can
+use `CUDA_VISIBLE_DEVICES="" uv run streamlit run src/steamlensai/app.py` on Linux.
 
-### Production Mode
+## Benchmarking
 
-For production deployment, consider:
-- Using a Streamlit Cloud account
-- Docker containerization
-- Gunicorn with a Streamlit-compatible server
-
-## Configuration
-
-### System Configuration
-The application automatically detects your system resources:
-- RAM (total memory)
-- CPU cores
-- GPU availability and memory
-
-Edit `src/steamlensai/config/app_config.py` to manually override:
-
-```python
-# Processing configuration
-PROCESSING_CONFIG = {
-    'n_workers': 6,           # Number of Dask workers
-    'threads_per_worker': 2,  # Threads per worker
-    'memory_per_worker': '4GB',  # Memory allocation
-    'chunk_size': 5000,       # Processing chunk size
-    'use_gpu': True,          # Enable GPU
-    'gpu_batch_size': 512,    # GPU batch size
-}
-
-# Summarization configuration
-HARDWARE_CONFIG = {
-    'worker_count': 8,
-    'memory_per_worker': '4GB',
-    'gpu_batch_size': 512,
-    'model_name': 'sshleifer/distilbart-cnn-12-6',
-    'chunk_size': 800,
-    'max_summary_length': 300,
-    'min_summary_length': 80,
-    'num_beams': 6,
-}
+```sh
+uv run python -m steamlensai.benchmark --help
+uv run python -m steamlensai.benchmark --repeat 3 > results.jsonl
+# Direct execution with the old high-memory beam count and full token coverage
+uv run python -m steamlensai.benchmark --workers 0 --summary-workers 0 --beams 6
+# Topics only, using the app's 2,048-row chunk size
+uv run python -m steamlensai.benchmark --rows 32768 --chunk-size 2048 --workers 0 1 4 --summary-workers
 ```
 
-### Theme File
-The application requires a `game_themes.json` file:
+The default benchmark takes the first 8,192 English reviews from the demo and
+writes them to a temporary Parquet file. It times the scan, inference, and report
+construction using 512-row batches. It checks that the complete topic report
+agrees across runs. Summarization uses the first 20 reviews in lexical order per
+theme and sentiment from that report. Use `--per-sentiment` to change the limit.
 
-```json
-{
-  "123456": {
-    "action": ["combat", "fast-paced"],
-    "story": ["narrative", "plot"],
-    "graphics": ["visuals", "engine"]
-  }
-}
+`0` runs directly; positive counts include Dask startup and shutdown. Direct
+repeats reuse cached models. Timings exclude sample preparation, UI and CSV
+export. Cache weights first to avoid counting downloads. JSON lines include
+software versions, settings, timings, throughput and sampled system-wide memory
+and GPU measurements (GPU 0 via `nvidia-smi` when available). Other programs
+can affect those readings, and sampling can miss short peaks.
+
+## Development
+
+```sh
+uv sync --locked --extra dev
+make check
+make test
+make fix
 ```
 
-Upload this file via the Streamlit UI sidebar.
-
-## Input Data Format
-
-### Parquet Files
-Required columns:
-- `steam_appid`: Game application ID
-- `review`: Review text
-- `review_language`: Language code
-- `voted_up`: Boolean sentiment indicator
-
-## Output Files
-
-Generated files are saved to `artifacts/outputs/`:
-- `sentiment_report.csv`: Processed reviews by theme
-- `sentiment_summaries.csv`: Generated summaries
-
-## Troubleshooting
-
-### GPU Issues
-If GPU processing fails:
-1. Check CUDA toolkit installation: `nvidia-smi`
-2. Verify PyTorch GPU support: `python -c "import torch; print(torch.cuda.is_available())"`
-3. Disable GPU in config: Set `use_gpu: False`
-
-### Memory Issues
-If you experience out-of-memory errors:
-1. Reduce `n_workers` in PROCESSING_CONFIG
-2. Reduce `memory_per_worker`
-3. Reduce `chunk_size` for file processing
-4. Reduce `gpu_batch_size`
-
-### Dask Dashboard
-Access the Dask dashboard during processing:
-- URL is printed in console
-- Shows worker status and task graphs
-- Useful for performance monitoring
-
-## Development Setup
-
-### Code Quality Tools
-Install development dependencies:
-```bash
-pip install -e ".[dev]"
-```
-
-Run code quality checks:
-```bash
-# Format code
-black src/
-
-# Lint code
-flake8 src/
-
-# Type checking
-mypy src/
-```
-
-## Docker Setup (Optional)
-
-Create a `Dockerfile`:
-
-```dockerfile
-FROM python:3.10-slim
-
-WORKDIR /app
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-EXPOSE 8501
-
-CMD ["streamlit", "run", "src/steamlensai/app.py"]
-```
-
-Build and run:
-```bash
-docker build -t steamlensai .
-docker run -p 8501:8501 steamlensai
-```
+`make fix` applies Ruff's safe fixes and formatting to `src/` and `tests/`.
+To enable the optional Git hooks, run `uvx pre-commit install`.
+Edit dependencies in `pyproject.toml`, then run `uv lock` and commit the lockfile.
