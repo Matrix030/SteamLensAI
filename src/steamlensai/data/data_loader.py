@@ -80,4 +80,30 @@ def load_theme_dictionary(themes_file: str) -> Dict[int, Dict[str, List[str]]]:
         return {}
     except Exception as e:
         st.error(f"Error loading theme dictionary: {str(e)}")
-        return {} 
+        return {}
+
+
+def iter_reviews(path: str, app_id: int, chunk_size: int) -> "Iterator[Tuple[List[str], List[bool]]]":
+    """Scan the selected columns once, filling batches across row group boundaries."""
+    import pyarrow.compute as pc
+
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    reviews, votes = [], []
+    with pq.ParquetFile(path) as parquet:
+        for batch in parquet.iter_batches(batch_size=chunk_size, columns=PARQUET_COLUMNS):
+            keep = pc.and_(
+                pc.equal(batch.column("steam_appid"), app_id),
+                pc.equal(batch.column("review_language"), DEFAULT_LANGUAGE),
+            )
+            selected = batch.filter(keep)
+            vote = selected.column("voted_up")
+            if vote.null_count:
+                raise ValueError("Each review must have a voted_up value")
+            reviews.extend(pc.fill_null(selected.column("review"), "").to_pylist())
+            votes.extend(vote.to_pylist())
+            if len(reviews) >= chunk_size:
+                yield reviews[:chunk_size], votes[:chunk_size]
+                reviews, votes = reviews[chunk_size:], votes[chunk_size:]
+    if reviews:
+        yield reviews, votes
