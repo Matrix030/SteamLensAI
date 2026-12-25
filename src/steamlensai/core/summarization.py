@@ -260,3 +260,36 @@ def update_main_progress(
 
         # Only check every 2 seconds to reduce overhead
         time.sleep(2)
+
+
+def pack_tokens(sequences, budget, separator):
+    """Preserve review boundaries when possible, splitting oversized reviews losslessly."""
+    if budget < 1:
+        raise ValueError("The model needs a positive input budget")
+    current = []
+    for tokens in sequences:
+        if not tokens:
+            continue
+        if current and len(current) + len(separator) + len(tokens) > budget:
+            yield current
+            current = []
+        if current:
+            current.extend(separator)
+        for start in range(0, len(tokens), budget):
+            current.extend(tokens[start : start + budget])
+            if len(current) == budget:
+                yield current
+                current = []
+    if current:
+        yield current
+
+
+def _tokenize(tokenizer, texts):
+    for start in range(0, len(texts), 256):
+        encoded = tokenizer(
+            texts[start : start + 256],
+            add_special_tokens=False,
+            truncation=False,
+            verbose=False,
+        )
+        yield from encoded["input_ids"]
