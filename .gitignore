@@ -43,6 +43,14 @@ wheels/
 .installed.cfg
 *.egg
 
-# stemlens specific ignores
-stemlensAI/**/__pycache__/
-.gitignore
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+node_modules/
+.next/
+artifacts/outputs/
+artifacts/checkpoints/
+dask-worker-space/
+demo/sample.parquet

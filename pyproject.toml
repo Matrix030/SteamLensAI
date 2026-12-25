@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=45", "wheel"]
+requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.8"
 license = {text = "MIT"}
 authors = [
-    {name = "Your Name", email = "your.email@example.com"}
+    {name = "Rishikesh Gharat"}
 ]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -43,27 +43,32 @@ dependencies = [
 dev = [
     "pytest>=7.0.0",
     "pytest-cov>=3.0.0",
-    "black>=22.0.0",
-    "flake8>=4.0.0",
+    "ruff>=0.11",
 ]
 
 [project.urls]
-Homepage = "https://github.com/yourusername/steamLensAI"
-Repository = "https://github.com/yourusername/steamLensAI.git"
+Repository = "https://github.com/Matrix030/SteamLensAI"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
+namespaces = false
 
-[tool.black]
+[tool.setuptools.package-data]
+"steamlensai.config" = ["game_themes.json"]
+
+[tool.ruff]
 line-length = 100
-target-version = ['py38', 'py39', 'py310']
+extend-exclude = ["archive", "scripts", "notebooks"]
 
-[tool.isort]
-profile = "black"
-line_length = 100
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C90"]
+ignore = ["E501"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

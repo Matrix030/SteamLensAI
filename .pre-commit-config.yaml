@@ -1,0 +1,15 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: Ruff lint
+        entry: uv run --extra dev ruff check
+        language: system
+        files: ^(src|tests)/
+        types: [python]
+      - id: ruff-format
+        name: Ruff formatting
+        entry: uv run --extra dev ruff format --check
+        language: system
+        files: ^(src|tests)/
+        types: [python]
