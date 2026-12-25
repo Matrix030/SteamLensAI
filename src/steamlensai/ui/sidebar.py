@@ -1,75 +1,46 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-
-
-import os
-import datetime
 import streamlit as st
-from typing import Dict, Any
 
-from ..config.app_config import DEFAULT_THEME_FILE
+from ..config.app_config import DEFAULT_THEME_FILE, HARDWARE_CONFIG, PROCESSING_CONFIG
+from ..data.data_loader import Themes, parse_themes
 from ..utils.system_utils import format_time
 
-def render_sidebar() -> None:
-    
+
+def render_sidebar() -> Themes:
     st.sidebar.header("Configuration")
-    
-    # Theme file uploader
-    theme_file = st.sidebar.file_uploader(
-        "Upload Theme File (game_themes.json)",
-        type=["json"],
-        help="This file maps game app IDs to their themes"
+    with st.sidebar.expander("Execution settings"):
+        st.slider(
+            "Summary beams",
+            1,
+            6,
+            HARDWARE_CONFIG["num_beams"],
+            key="summary_beams",
+            help="More beams explore more candidate summaries and require more time and memory.",
+        )
+        st.caption("0 runs directly. Each Dask worker loads another copy of the model.")
+        st.number_input("Topic workers", 0, 8, PROCESSING_CONFIG["n_workers"], key="topic_workers")
+        st.number_input(
+            "Summary workers", 0, 6, HARDWARE_CONFIG["worker_count"], key="summary_workers"
+        )
+    upload = st.sidebar.file_uploader(
+        "Custom themes (JSON)", type=["json"], help="Overrides the bundled themes for this session."
     )
-    
-    if theme_file:
-        # Save the theme file
-        with open(DEFAULT_THEME_FILE, "wb") as f:
-            f.write(theme_file.getbuffer())
-        st.sidebar.success("Theme file uploaded successfully!")
-    
-    # Check if theme file exists
-    theme_file_exists = os.path.exists(DEFAULT_THEME_FILE)
-    if not theme_file_exists:
-        st.sidebar.warning("Theme file not found. Please upload a theme file first.")
-    
-    # Display timing information
-    if 'timing_data' in st.session_state:
-        render_timing_metrics(st.session_state.timing_data)
-    
-
-def render_timing_metrics(timing_data: Dict[str, Any]) -> None:
-    
-    st.sidebar.markdown("---")
-    st.sidebar.header("Execution Time Metrics")
-    
-    # Calculate global elapsed time
-    current_time = datetime.datetime.now().timestamp()
-    timing_data['global_end_time'] = current_time
-    global_elapsed_time = current_time - timing_data['global_start_time']
-    
-    # Calculate timing data only if operations were performed
-    process_time = None
-    if timing_data['process_start_time'] and timing_data['process_end_time']:
-        process_time = timing_data['process_end_time'] - timing_data['process_start_time']
-    
-    summarize_time = None
-    if timing_data['summarize_start_time'] and timing_data['summarize_end_time']:
-        summarize_time = timing_data['summarize_end_time'] - timing_data['summarize_start_time']
-    
-    # Display the timing metrics
-    st.sidebar.markdown(f"**Processing Time:** {format_time(process_time)}")
-    
-    # Make summarization time display more prominent
-    if summarize_time:
-        st.sidebar.markdown(f"**Summarization Time:** {format_time(summarize_time)}")
-        
-    else:
-        st.sidebar.markdown(f"**Summarization Time:** {format_time(summarize_time)}")
-    
-    # If both processing and summarization were completed, show total analytical time
-    if process_time and summarize_time:
-        total_analytical_time = process_time + summarize_time
-        st.sidebar.markdown(f"**Total Analytical Time:** {format_time(total_analytical_time)}")
+    try:
+        themes = parse_themes(upload.getvalue() if upload else DEFAULT_THEME_FILE.read_bytes())
+    except (OSError, ValueError) as exc:
+        st.sidebar.error(f"Could not load themes: {exc}")
+        return {}
+    st.sidebar.caption(f"Themes loaded for {len(themes)} games")
+    return themes
 
 
-    
+def render_timing_metrics() -> None:
+    result = st.session_state.get("result")
+    if not result:
+        return
+    elapsed = result["processing_time"]
+    st.sidebar.header("Execution time")
+    st.sidebar.markdown(f"**Processing:** {format_time(elapsed)}")
+    if "summary_time" in st.session_state:
+        summary_time = st.session_state.summary_time
+        st.sidebar.markdown(f"**Summarization:** {format_time(summary_time)}")
+        st.sidebar.markdown(f"**Total:** {format_time(elapsed + summary_time)}")
